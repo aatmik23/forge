@@ -1,41 +1,322 @@
+
 import React, { useEffect, useState } from 'react';
 import { events, invoke } from '@forge/bridge';
 
 function App() {
   const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  const handleFetchSuccess = (data) => {
-    setData(data);
-    if (data.length === 0) {
-      throw new Error('No labels returned');
+  // Track expanded security risk separately
+  const [expandedRisk, setExpandedRisk] = useState(null);
+
+  // Track completed checklist items
+  const [checkedItems, setCheckedItems] = useState({});
+
+  //load checklist progress from KVS
+  const loadChecklist = async () => {
+  try {
+    const savedChecklist = await invoke('getChecklist');
+    setCheckedItems(savedChecklist || {});
+  } catch (error) {
+    console.error('Failed to load checklist:', error);
+  }
+};
+
+  // Fetch analysis
+  const fetchAnalysis = async (force = false) => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const result = await invoke('fetchLabels', { force });
+
+      setData(result);
+
+      // Reset checklist when fresh analysis is generated
+      if (force) {
+
+        setExpandedRisk(null);
+      }
+
+    } catch (err) {
+      console.error('Failed to get task details:', err);
+      setError(err.message || 'Failed to fetch security analysis');
+    } finally {
+      setLoading(false);
     }
   };
-  const handleFetchError = () => {
-    console.error('Failed to get label');
-  };
 
+  // Initial fetch and issue change listener
   useEffect(() => {
-    const fetchLabels = async () => invoke('fetchLabels');
-    fetchLabels().then(handleFetchSuccess).catch(handleFetchError);
-    const subscribeForIssueChangedEvent = () =>
-      events.on('JIRA_ISSUE_CHANGED', () => {
-        fetchLabels().then(handleFetchSuccess).catch(handleFetchError);
-      });
-    const subscription = subscribeForIssueChangedEvent();
+    fetchAnalysis(false);
+    loadChecklist();
+
+
+    let active = true;
+    let subscription;
+
+    events.on('JIRA_ISSUE_CHANGED', () => {
+      fetchAnalysis(true);
+    }).then((sub) => {
+      if (active) {
+        subscription = sub;
+      } else {
+        sub.unsubscribe();
+      }
+    }).catch((err) => {
+      console.error('Event subscription failed:', err);
+    });
 
     return () => {
-      subscription.then((subscription) => subscription.unsubscribe());
+      active = false;
+      subscription?.unsubscribe();
     };
   }, []);
 
-  if (!data) {
-    return <div>Loading...</div>;
+  // Toggle expanded risk
+  const toggleRisk = (riskId) => {
+    setExpandedRisk(
+      expandedRisk === riskId ? null : riskId
+    );
+  };
+
+  // Toggle checklist item
+  const toggleCheck = async (riskId, index) => {
+  const id = `${riskId}-${index}`;
+
+  const updatedChecklist = {
+    ...checkedItems,
+    [id]: !checkedItems[id]
+  };
+
+  setCheckedItems(updatedChecklist);
+
+  try {
+    await invoke('saveChecklist', {
+      checklist: updatedChecklist
+    });
+
+    console.log('Checklist saved successfully');
+  } catch (error) {
+    console.error('Failed to save checklist:', error);
   }
-  const labels = data.map((label) => <div>{label}</div>);
+};
+
+  // Checklist progress
+  const getChecklistProgress = (risk) => {
+    const checks = risk.what_to_check || [];
+
+    const completed = checks.filter(
+      (_, index) => checkedItems[`${risk.risk_id}-${index}`]
+    ).length;
+
+    return {
+      completed,
+      total: checks.length
+    };
+  };
+
+  const severityColor = {
+    Critical: '#dc2626',
+    High: '#ea580c',
+    Medium: '#ca8a04',
+    Low: '#16a34a'
+  };
+
+  if (loading && !data) {
+    return <div>Loading security analysis...</div>;
+  }
+
+  if (error && !data) {
+    return (
+      <div>
+        <p style={{ color: 'red' }}>{error}</p>
+        <button onClick={() => fetchAnalysis(false)}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return <div>No security analysis available.</div>;
+  }
+
+  const allChecks = (data.security_report || []).reduce(
+    (total, risk) => total + (risk.what_to_check?.length || 0),
+    0
+  );
+
+  const completedChecks = Object.values(checkedItems).filter(Boolean).length;
+
   return (
-    <div>
-      <span>Issue labels:</span>
-      <div>{labels}</div>
+    <div style={{ padding: '16px' }}>
+
+      {/* Header */}
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: '10px'
+      }}>
+        <h2>Security Analysis</h2>
+
+        <button
+          onClick={() => fetchAnalysis(true)}
+          disabled={loading}
+          style={{
+            padding: '8px 12px',
+            cursor: loading ? 'not-allowed' : 'pointer',
+            borderRadius: '6px',
+            border: '1px solid #ccc'
+          }}
+        >
+          {loading ? 'Analyzing...' : '↻ Re-analyze'}
+        </button>
+      </div>
+
+      {error && (
+        <p style={{ color: 'red' }}>{error}</p>
+      )}
+
+      <h3>{data.title}</h3>
+
+      <p>
+        {data.total_risks} potential security risks identified
+      </p>
+
+      {/* Overall Checklist Progress */}
+      <div style={{
+        padding: '12px',
+        background: '#f3f4f6',
+        borderRadius: '8px',
+        marginBottom: '20px'
+      }}>
+        <strong>Security Checklist Progress</strong>
+
+        <p>
+          {completedChecks} / {allChecks} checks completed
+        </p>
+
+        <progress
+          value={completedChecks}
+          max={allChecks || 1}
+          style={{ width: '100%' }}
+        />
+      </div>
+
+      {/* Security Risks */}
+      {data.security_report?.map((risk) => {
+
+        const isExpanded = expandedRisk === risk.risk_id;
+
+        const progress = getChecklistProgress(risk);
+
+        return (
+          <div
+            key={risk.risk_id}
+            style={{
+              border: '1px solid #ddd',
+              borderRadius: '8px',
+              padding: '16px',
+              marginBottom: '12px'
+            }}
+          >
+
+            {/* Risk Header */}
+            <div
+              onClick={() => toggleRisk(risk.risk_id)}
+              style={{ cursor: 'pointer' }}
+            >
+              <h3>{risk.risk}</h3>
+
+              <span style={{
+                color: severityColor[risk.severity] || 'gray',
+                fontWeight: 'bold'
+              }}>
+                {risk.severity}
+              </span>
+
+              <span style={{ float: 'right' }}>
+                {isExpanded ? '−' : '+'}
+              </span>
+
+              <p style={{ fontSize: '13px', color: '#666' }}>
+                Checklist: {progress.completed}/{progress.total} completed
+              </p>
+            </div>
+
+            {/* Expanded Risk Details */}
+            {isExpanded && (
+              <div style={{ marginTop: '16px' }}>
+
+                <h4>Why it matters</h4>
+                <p>{risk.why_it_matters}</p>
+
+                {/* Interactive Checklist */}
+                <h4>Security Checklist</h4>
+
+                {risk.what_to_check?.map((check, index) => {
+                  const id = `${risk.risk_id}-${index}`;
+
+                  return (
+                    <label
+                      key={id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: '10px',
+                        padding: '8px 0',
+                        cursor: 'pointer',
+                        textDecoration: checkedItems[id]
+                          ? 'line-through'
+                          : 'none',
+                        color: checkedItems[id] ? '#888' : 'inherit'
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={!!checkedItems[id]}
+                        onChange={() =>
+                          toggleCheck(risk.risk_id, index)
+                        }
+                      />
+
+                      <span>{check}</span>
+                    </label>
+                  );
+                })}
+
+                {/* Prevention */}
+                <h4>How to prevent</h4>
+
+                <ul>
+                  {risk.how_to_prevent?.map((item, i) => (
+                    <li key={i}>{item}</li>
+                  ))}
+                </ul>
+
+                {/* References */}
+                <h4>References</h4>
+
+                <ul>
+                  {risk.references?.map((ref, i) => (
+                    <li key={i}>
+                      {typeof ref === 'string'
+                        ? ref
+                        : `${ref.framework}: ${ref.reference_id} - ${ref.reference_name}`}
+                    </li>
+                  ))}
+                </ul>
+
+              </div>
+            )}
+
+          </div>
+        );
+      })}
+
     </div>
   );
 }

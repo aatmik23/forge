@@ -27,6 +27,11 @@ resources:
 permissions:
   scopes:
     - read:jira-work
+    - storage:app
+  external:
+    fetch:
+      backend:
+        - address: https://openrouter.ai
 app:
   runtime:
     name: nodejs26.x
