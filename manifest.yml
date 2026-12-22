@@ -5,6 +5,7 @@ modules:
       resolver:
         function: resolver
       title: Admin page
+
   jira:issuePanel:
     - key: jira-issue-panel
       resource: main-custom-ui/entry-2
@@ -13,25 +14,80 @@ modules:
       viewportSize: medium
       title: Issue panel
       icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+
   function:
     - key: resolver
       handler: jira-admin-page.handler
+
     - key: resolver-2
       handler: jira-issue-panel.handler
+      providers:
+        auth:
+          - bitbucket
+
 resources:
   - key: main-custom-ui
     path: static/main-custom-ui/build
     entry:
       entry: jira-admin-page.html
       entry-2: jira-issue-panel.html
+
+providers:
+  auth:
+    - key: bitbucket
+      name: Bitbucket
+      type: oauth2
+      clientId: jFD6OA2LiUn4tA78qvgcMdkjGRFdbXpn
+      scopes:
+        - repository
+        - account
+      remotes:
+        - bitbucket-api
+      bearerMethod: authorization-header
+      actions:
+        authorization:
+          remote: bitbucket-auth
+          path: /site/oauth2/authorize
+          queryParameters:
+            response_type: code
+
+        exchange:
+          remote: bitbucket-auth
+          path: /site/oauth2/access_token
+          useBasicAuth: true
+
+        refreshToken:
+          remote: bitbucket-auth
+          path: /site/oauth2/access_token
+          useBasicAuth: true
+
+        retrieveProfile:
+          remote: bitbucket-api
+          path: /2.0/user
+          resolvers:
+            id: uuid
+            displayName: display_name
+            avatarUrl: links.avatar.href
+
+remotes:
+  - key: bitbucket-api
+    baseUrl: https://api.bitbucket.org
+
+  - key: bitbucket-auth
+    baseUrl: https://bitbucket.org
+
 permissions:
   scopes:
     - read:jira-work
     - storage:app
+
   external:
     fetch:
       backend:
         - address: https://openrouter.ai
+        - address: https://api.bitbucket.org
+        - address: https://bitbucket.org
+
 app:
   runtime:
     name: nodejs26.x

@@ -13,6 +13,34 @@ function App() {
   // Track completed checklist items
   const [checkedItems, setCheckedItems] = useState({});
 
+  //bitbucket fetch repository details
+  const testBitbucket = async () => {
+  try {
+    const result = await invoke('testBitbucketConnection');
+
+    console.log('Bitbucket connection result:', result);
+
+    alert(`Connected to: ${result.full_name}`);
+  } catch (error) {
+    console.error('Bitbucket connection failed:', error);
+    alert(error.message);
+  }
+};
+
+//test bitbucket fetch files
+const testBitbucketFiles = async () => {
+  try {
+    const result = await invoke('testBitbucketFiles');
+
+    console.log('Fetched files:', result.files);
+
+    alert(`Successfully fetched ${result.files.length} entries`);
+  } catch (error) {
+    console.error(error);
+    alert('Failed to fetch repository files');
+  }
+};
+
   //load checklist progress from KVS
   const loadChecklist = async () => {
   try {
@@ -161,6 +189,14 @@ function App() {
         gap: '10px'
       }}>
         <h2>Security Analysis</h2>
+
+        <button onClick={testBitbucket}>
+  Test Bitbucket Connection
+</button>
+
+<button onClick={testBitbucketFiles}>
+  Test Fetch Repository Files
+</button>
 
         <button
           onClick={() => fetchAnalysis(true)}

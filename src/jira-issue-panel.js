@@ -2,10 +2,58 @@ import Resolver from '@forge/resolver';
 import api, { route } from '@forge/api';
 import { analyzeTask } from "./security/task-analyzer.js";
 import { SecurityRiskAnalyzer } from "./security/securetyanalyzer.js";
+import { getRepository, getRepositoryFiles,getFileContent   } from './code-review/bitbucket-service.js';
 import { kvs } from '@forge/kvs';
 
 
 const resolver = new Resolver();
+
+resolver.define('testFetchLoginCode', async () => {
+  const code = await getFileContent('src/login.js');
+
+  console.log('Login source code:', code);
+
+  return {
+    success: true,
+    filePath: 'src/login.js',
+    code
+  };
+});
+
+resolver.define('testBitbucketFiles', async () => {
+   try {
+    const files = await getRepositoryFiles();
+
+    console.log('Repository files:', files);
+
+    return {
+      success: true,
+      files
+    };
+  } catch (error) {
+    console.error('File fetching failed:', error);
+    throw error;
+  }
+});
+
+resolver.define('testBitbucketConnection', async () => {
+  try {
+    const repository = await getRepository();
+
+    console.log('Bitbucket repository:', repository.full_name);
+
+    return {
+      success: true,
+      name: repository.name,
+      full_name: repository.full_name,
+      description: repository.description,
+      uuid: repository.uuid
+    };
+  } catch (error) {
+    console.error('Bitbucket connection failed:', error);
+    throw error;
+  }
+});
 
 resolver.define('saveChecklist', async (req) => {
   const key = req.context.extension.issue.key;
