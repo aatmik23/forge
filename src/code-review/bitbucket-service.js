@@ -16,6 +16,7 @@ async function ensureConnected(bitbucket) {
 
   if (!connected) {
     await bitbucket.requestCredentials();
+    throw new Error('Bitbucket connection required. Please try again.');
   }
 }
 
@@ -36,29 +37,59 @@ export async function getRepository() {
   return await response.json();
 }
 
+//all files in the repo
+
+
+
 export async function getRepositoryFiles() {
   const bitbucket = getBitbucketClient();
 
   await ensureConnected(bitbucket);
 
-  const response = await bitbucket.fetch(
-    `/2.0/repositories/${WORKSPACE}/${REPOSITORY}/src/${BRANCH}/`
-  );
+  let url = `/2.0/repositories/${WORKSPACE}/${REPOSITORY}/src/${BRANCH}/?max_depth=10&pagelen=100`;
+  const files = [];
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Bitbucket files error (${response.status}): ${errorText}`);
+  while (url) {
+    const response = await bitbucket.fetch(url);
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Bitbucket files error (${response.status}): ${errorText}`);
+    }
+
+    const data = await response.json();
+
+    files.push(
+      ...data.values
+        .filter(item => item.type === 'commit_file')
+        .map(item => ({ path: item.path, type: item.type }))
+    );
+
+    // "next" is a full URL, but fetch here needs only the path
+    url = data.next?.replace('https://api.bitbucket.org', '');
   }
 
-  const data = await response.json();
+  return files;
+}
 
-  return data.values.map(file => ({
-    path: file.path,
-    type: file.type
-  }));
+//validation file path 
+function validateFilePath(filePath) {
+  if (
+    typeof filePath !== 'string' ||
+    !filePath.trim() ||
+    filePath.startsWith('/') ||
+    filePath.includes('\\') ||
+    filePath.split('/').some(
+      segment => !segment || segment === '.' || segment === '..'
+    )
+  ) {
+    throw new Error('Invalid file path');
+  }
 }
 
 export async function getFileContent(filePath) {
+  validateFilePath(filePath);
+
   const bitbucket = getBitbucketClient();
 
   await ensureConnected(bitbucket);

@@ -3,10 +3,45 @@ import api, { route } from '@forge/api';
 import { analyzeTask } from "./security/task-analyzer.js";
 import { SecurityRiskAnalyzer } from "./security/securetyanalyzer.js";
 import { getRepository, getRepositoryFiles,getFileContent   } from './code-review/bitbucket-service.js';
+import {testToolCalling} from './security/test-tool-calling.js';
 import { kvs } from '@forge/kvs';
 
 
 const resolver = new Resolver();
+
+
+
+resolver.define('testHelloWorld', async (req) => {
+  const key = req.context.extension.issue.key;
+
+  const res = await api.asUser().requestJira(
+    route`/rest/api/3/issue/${key}?fields=summary,description,labels`
+  );
+
+  if (!res.ok) {
+    throw new Error(`Jira API error: ${res.status}`);
+  }
+
+  const data = await res.json();
+
+  const task = {
+    key: data.key,
+    title: data.fields.summary,
+    description: data.fields.description,
+    labels: data.fields.labels
+  };
+
+  // Saved security analysis, used as the checklist for the code review
+  const checklist = await kvs.get(`security-${key}`);
+
+  if (!checklist) {
+    return { message: 'No security checklist found. Run Re-analyze first, then Review Code.' };
+  }
+
+  const report = await testToolCalling(task, checklist);
+
+  return { message: report };
+});
 
 resolver.define('testFetchLoginCode', async () => {
   const code = await getFileContent('src/login.js');

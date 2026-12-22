@@ -1,72 +1,117 @@
-
 import React, { useEffect, useState } from 'react';
 import { events, invoke } from '@forge/bridge';
+import ReactMarkdown from 'react-markdown';
+
+const severityColor = {
+  Critical: '#dc2626',
+  High: '#ea580c',
+  Medium: '#ca8a04',
+  Low: '#16a34a'
+};
+
+const emptyReview = { report: '', loading: false, error: '' };
+
+// Shows the AI code review returned by the testHelloWorld resolver
+function AnalysisPanel({ report, loading, error, onClose }) {
+  if (!report && !loading && !error) return null;
+
+  return (
+    <div style={{
+      border: '1px solid #dfe1e6',
+      borderLeft: '4px solid #0052cc',
+      borderRadius: '8px',
+      marginBottom: '20px',
+      overflow: 'hidden'
+    }}>
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        padding: '10px 16px',
+        background: '#f4f5f7',
+        color: '#172b4d'
+      }}>
+        <strong>AI Code Security Report</strong>
+        {!loading && <button onClick={onClose}>Close</button>}
+      </div>
+
+      <div style={{
+        padding: '4px 16px',
+        maxHeight: '400px',
+        overflow: 'auto',
+        lineHeight: 1.6,
+        overflowWrap: 'anywhere'
+      }}>
+        {loading && <p>Reviewing repository code...</p>}
+        {error && <p style={{ color: '#de350b' }}>{error}</p>}
+        {report && <ReactMarkdown>{report}</ReactMarkdown>}
+      </div>
+    </div>
+  );
+}
 
 function App() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-
-  // Track expanded security risk separately
   const [expandedRisk, setExpandedRisk] = useState(null);
-
-  // Track completed checklist items
   const [checkedItems, setCheckedItems] = useState({});
+  const [codeReview, setCodeReview] = useState(emptyReview);
 
-  //bitbucket fetch repository details
+  // Run the AI code review
+  const reviewCode = async () => {
+    setCodeReview({ report: '', loading: true, error: '' });
+
+    try {
+      const result = await invoke('testHelloWorld');
+
+      if (!result?.message) {
+        throw new Error('No analysis was returned');
+      }
+
+      setCodeReview({ report: result.message, loading: false, error: '' });
+    } catch (err) {
+      console.error('Code analysis failed:', err);
+      setCodeReview({
+        report: '',
+        loading: false,
+        error: err.message || 'Code analysis failed'
+      });
+    }
+  };
+
+  // Test the Bitbucket connection
   const testBitbucket = async () => {
-  try {
-    const result = await invoke('testBitbucketConnection');
+    try {
+      const result = await invoke('testBitbucketConnection');
+      alert(`Connected to: ${result.full_name}`);
+    } catch (err) {
+      console.error('Bitbucket connection failed:', err);
+      alert(err.message);
+    }
+  };
 
-    console.log('Bitbucket connection result:', result);
-
-    alert(`Connected to: ${result.full_name}`);
-  } catch (error) {
-    console.error('Bitbucket connection failed:', error);
-    alert(error.message);
-  }
-};
-
-//test bitbucket fetch files
-const testBitbucketFiles = async () => {
-  try {
-    const result = await invoke('testBitbucketFiles');
-
-    console.log('Fetched files:', result.files);
-
-    alert(`Successfully fetched ${result.files.length} entries`);
-  } catch (error) {
-    console.error(error);
-    alert('Failed to fetch repository files');
-  }
-};
-
-  //load checklist progress from KVS
+  // Load checklist progress from KVS
   const loadChecklist = async () => {
-  try {
-    const savedChecklist = await invoke('getChecklist');
-    setCheckedItems(savedChecklist || {});
-  } catch (error) {
-    console.error('Failed to load checklist:', error);
-  }
-};
+    try {
+      const savedChecklist = await invoke('getChecklist');
+      setCheckedItems(savedChecklist || {});
+    } catch (err) {
+      console.error('Failed to load checklist:', err);
+    }
+  };
 
-  // Fetch analysis
   const fetchAnalysis = async (force = false) => {
     setLoading(true);
     setError(null);
 
     try {
       const result = await invoke('fetchLabels', { force });
-
       setData(result);
 
-      // Reset checklist when fresh analysis is generated
       if (force) {
-
         setExpandedRisk(null);
       }
-
     } catch (err) {
       console.error('Failed to get task details:', err);
       setError(err.message || 'Failed to fetch security analysis');
@@ -79,7 +124,6 @@ const testBitbucketFiles = async () => {
   useEffect(() => {
     fetchAnalysis(false);
     loadChecklist();
-
 
     let active = true;
     let subscription;
@@ -102,54 +146,30 @@ const testBitbucketFiles = async () => {
     };
   }, []);
 
-  // Toggle expanded risk
   const toggleRisk = (riskId) => {
-    setExpandedRisk(
-      expandedRisk === riskId ? null : riskId
-    );
+    setExpandedRisk(expandedRisk === riskId ? null : riskId);
   };
 
-  // Toggle checklist item
   const toggleCheck = async (riskId, index) => {
-  const id = `${riskId}-${index}`;
+    const id = `${riskId}-${index}`;
+    const updatedChecklist = { ...checkedItems, [id]: !checkedItems[id] };
 
-  const updatedChecklist = {
-    ...checkedItems,
-    [id]: !checkedItems[id]
+    setCheckedItems(updatedChecklist);
+
+    try {
+      await invoke('saveChecklist', { checklist: updatedChecklist });
+    } catch (err) {
+      console.error('Failed to save checklist:', err);
+    }
   };
 
-  setCheckedItems(updatedChecklist);
-
-  try {
-    await invoke('saveChecklist', {
-      checklist: updatedChecklist
-    });
-
-    console.log('Checklist saved successfully');
-  } catch (error) {
-    console.error('Failed to save checklist:', error);
-  }
-};
-
-  // Checklist progress
   const getChecklistProgress = (risk) => {
     const checks = risk.what_to_check || [];
-
     const completed = checks.filter(
       (_, index) => checkedItems[`${risk.risk_id}-${index}`]
     ).length;
 
-    return {
-      completed,
-      total: checks.length
-    };
-  };
-
-  const severityColor = {
-    Critical: '#dc2626',
-    High: '#ea580c',
-    Medium: '#ca8a04',
-    Low: '#16a34a'
+    return { completed, total: checks.length };
   };
 
   if (loading && !data) {
@@ -160,9 +180,7 @@ const testBitbucketFiles = async () => {
     return (
       <div>
         <p style={{ color: 'red' }}>{error}</p>
-        <button onClick={() => fetchAnalysis(false)}>
-          Retry
-        </button>
+        <button onClick={() => fetchAnalysis(false)}>Retry</button>
       </div>
     );
   }
@@ -171,12 +189,17 @@ const testBitbucketFiles = async () => {
     return <div>No security analysis available.</div>;
   }
 
-  const allChecks = (data.security_report || []).reduce(
-    (total, risk) => total + (risk.what_to_check?.length || 0),
-    0
+  // Count only the checks that belong to the current risks
+  const totals = (data.security_report || []).reduce(
+    (sum, risk) => {
+      const { completed, total } = getChecklistProgress(risk);
+      return {
+        completed: sum.completed + completed,
+        total: sum.total + total
+      };
+    },
+    { completed: 0, total: 0 }
   );
-
-  const completedChecks = Object.values(checkedItems).filter(Boolean).length;
 
   return (
     <div style={{ padding: '16px' }}>
@@ -184,6 +207,7 @@ const testBitbucketFiles = async () => {
       {/* Header */}
       <div style={{
         display: 'flex',
+        flexWrap: 'wrap',
         justifyContent: 'space-between',
         alignItems: 'center',
         gap: '10px'
@@ -191,12 +215,12 @@ const testBitbucketFiles = async () => {
         <h2>Security Analysis</h2>
 
         <button onClick={testBitbucket}>
-  Test Bitbucket Connection
-</button>
+          Test Bitbucket Connection
+        </button>
 
-<button onClick={testBitbucketFiles}>
-  Test Fetch Repository Files
-</button>
+        <button onClick={reviewCode} disabled={codeReview.loading}>
+          {codeReview.loading ? 'Reviewing...' : 'Review Code'}
+        </button>
 
         <button
           onClick={() => fetchAnalysis(true)}
@@ -212,41 +236,36 @@ const testBitbucketFiles = async () => {
         </button>
       </div>
 
-      {error && (
-        <p style={{ color: 'red' }}>{error}</p>
-      )}
+      {error && <p style={{ color: 'red' }}>{error}</p>}
+
+      <AnalysisPanel
+        {...codeReview}
+        onClose={() => setCodeReview(emptyReview)}
+      />
 
       <h3>{data.title}</h3>
+      <p>{data.total_risks} potential security risks identified</p>
 
-      <p>
-        {data.total_risks} potential security risks identified
-      </p>
-
-      {/* Overall Checklist Progress */}
+      {/* Overall checklist progress */}
       <div style={{
         padding: '12px',
         background: '#f3f4f6',
+        color: '#172b4d',
         borderRadius: '8px',
         marginBottom: '20px'
       }}>
         <strong>Security Checklist Progress</strong>
-
-        <p>
-          {completedChecks} / {allChecks} checks completed
-        </p>
-
+        <p>{totals.completed} / {totals.total} checks completed</p>
         <progress
-          value={completedChecks}
-          max={allChecks || 1}
+          value={totals.completed}
+          max={totals.total || 1}
           style={{ width: '100%' }}
         />
       </div>
 
-      {/* Security Risks */}
+      {/* Security risks */}
       {data.security_report?.map((risk) => {
-
         const isExpanded = expandedRisk === risk.risk_id;
-
         const progress = getChecklistProgress(risk);
 
         return (
@@ -259,8 +278,6 @@ const testBitbucketFiles = async () => {
               marginBottom: '12px'
             }}
           >
-
-            {/* Risk Header */}
             <div
               onClick={() => toggleRisk(risk.risk_id)}
               style={{ cursor: 'pointer' }}
@@ -283,16 +300,13 @@ const testBitbucketFiles = async () => {
               </p>
             </div>
 
-            {/* Expanded Risk Details */}
             {isExpanded && (
               <div style={{ marginTop: '16px' }}>
 
                 <h4>Why it matters</h4>
                 <p>{risk.why_it_matters}</p>
 
-                {/* Interactive Checklist */}
                 <h4>Security Checklist</h4>
-
                 {risk.what_to_check?.map((check, index) => {
                   const id = `${risk.risk_id}-${index}`;
 
@@ -305,37 +319,28 @@ const testBitbucketFiles = async () => {
                         gap: '10px',
                         padding: '8px 0',
                         cursor: 'pointer',
-                        textDecoration: checkedItems[id]
-                          ? 'line-through'
-                          : 'none',
+                        textDecoration: checkedItems[id] ? 'line-through' : 'none',
                         color: checkedItems[id] ? '#888' : 'inherit'
                       }}
                     >
                       <input
                         type="checkbox"
                         checked={!!checkedItems[id]}
-                        onChange={() =>
-                          toggleCheck(risk.risk_id, index)
-                        }
+                        onChange={() => toggleCheck(risk.risk_id, index)}
                       />
-
                       <span>{check}</span>
                     </label>
                   );
                 })}
 
-                {/* Prevention */}
                 <h4>How to prevent</h4>
-
                 <ul>
                   {risk.how_to_prevent?.map((item, i) => (
                     <li key={i}>{item}</li>
                   ))}
                 </ul>
 
-                {/* References */}
                 <h4>References</h4>
-
                 <ul>
                   {risk.references?.map((ref, i) => (
                     <li key={i}>
@@ -348,7 +353,6 @@ const testBitbucketFiles = async () => {
 
               </div>
             )}
-
           </div>
         );
       })}

@@ -1,1 +1,0 @@
-import{i as e,n as t,o as n,r,t as i}from"./bundle-C0LGqW2N.js";var a=n(r()),o=n(e()),s=t(),c=i();a.render(c.jsx(o.StrictMode,{children:c.jsx(function(){let[e,t]=o.useState(null);return o.useEffect(()=>{(0,s.invoke)(`getText`,{example:`my-invoke-variable`}).then(t)},[]),c.jsx(`div`,{children:e||`Loading...`})},{})}),document.getElementById(`root`));

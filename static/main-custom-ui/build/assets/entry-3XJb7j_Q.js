@@ -1,0 +1,1 @@
+import{i as e,n as t,r as n,s as r,t as i}from"./bundle-DAMBSbnl.js";var a=r(n()),o=r(e()),s=t(),c=i();a.render(c.jsx(o.StrictMode,{children:c.jsx(function(){let[e,t]=o.useState(null);return o.useEffect(()=>{(0,s.invoke)(`getText`,{example:`my-invoke-variable`}).then(t)},[]),c.jsx(`div`,{children:e||`Loading...`})},{})}),document.getElementById(`root`));
