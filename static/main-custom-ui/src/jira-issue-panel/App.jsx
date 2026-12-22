@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { events, invoke } from '@forge/bridge';
+import { events, invoke, Modal, view } from '@forge/bridge';
 import ReactMarkdown from 'react-markdown';
 
 const severityColor = {
@@ -57,6 +57,21 @@ function App() {
   const [expandedRisk, setExpandedRisk] = useState(null);
   const [checkedItems, setCheckedItems] = useState({});
   const [codeReview, setCodeReview] = useState(emptyReview);
+  const [isModal, setIsModal] = useState(true);
+
+  // Open this same screen in a large popup
+  const openFullView = async () => {
+    try {
+      const modal = new Modal({
+        size: 'max',
+        context: { fullView: true },
+        onClose: () => loadChecklist() // pick up ticks made in the popup
+      });
+      await modal.open();
+    } catch (err) {
+      console.error('Failed to open popup:', err);
+    }
+  };
 
   // Run the AI code review
   const reviewCode = async () => {
@@ -124,6 +139,11 @@ function App() {
   useEffect(() => {
     fetchAnalysis(false);
     loadChecklist();
+
+    // Hide the popup button when we are already inside the popup
+    view.getContext()
+      .then((context) => setIsModal(!!context.extension?.modal?.fullView))
+      .catch((err) => console.error('Failed to read context:', err));
 
     let active = true;
     let subscription;
@@ -213,6 +233,10 @@ function App() {
         gap: '10px'
       }}>
         <h2>Security Analysis</h2>
+
+        {!isModal && (
+          <button onClick={openFullView}>⤢ Open full view</button>
+        )}
 
         <button onClick={testBitbucket}>
           Test Bitbucket Connection

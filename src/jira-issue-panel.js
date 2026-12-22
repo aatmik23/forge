@@ -133,7 +133,10 @@ const task = {
 
 const savedResult = await kvs.get(`security-${key}`);
 
-if (savedResult) {
+// true when the user clicks Re-analyze
+const force = req.payload?.force === true;
+
+if (savedResult && !force) {
   console.log("Returning cached analysis");
   return savedResult;
 }
@@ -145,6 +148,11 @@ const result = await analyzeTask(task);
 console.log("READ RESULT:", JSON.stringify(result));
 
 await kvs.set(`security-${key}`, result);
+
+// Old ticks may not match the new checks, so clear them
+if (force) {
+  await kvs.delete(`checklist-${key}`);
+}
 
 console.log("Analysis saved successfully");
 
