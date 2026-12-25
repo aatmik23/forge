@@ -139,7 +139,7 @@ const force = req.payload?.force === true;
 if (savedResult && !force) {
   console.log("Returning cached analysis");
   return savedResult;
-}
+}ZZ
 
 console.log("Running new AI analysis...");
 
